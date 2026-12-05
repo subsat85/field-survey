@@ -2,34 +2,38 @@
  *
  * - لا يوجد أي خادم أو خدمة خارجية: لا Firebase ولا غيره. لا يُرسل أي شيء من هذا الملف إلى الإنترنت.
  * - قائمة الموظفين (الرقم والاسم) في employees.js. أي رقم غير موجود فيها لا يدخل.
- * - لكل موظف كلمة مرور مستقلة على كل جهاز. تُخزَّن على هذا الجهاز فقط كبصمة PBKDF2-SHA256
- *   (salt عشوائي لكل كلمة) عبر Web Crypto — لا تُخزَّن كنص ولا بتشفير قابل للعكس، ولا تُزامَن بين الأجهزة.
- * - أول استخدام على الجهاز: الموظف الموجود بالقائمة واللي ما إله كلمة مرور محفوظة على هذا الجهاز ينشئها بنفسه
- *   (كلمة جديدة + تأكيد)، ثم يرجع لصفحة الدخول ويدخل بها. بعدها لا تُنشأ من جديد إلا بالماستر.
- * - كلمة الماستر (للمسؤول، لاستعادة كلمة منسية): تُكتب في خانة كلمة المرور العادية بعد الرقم الوظيفي. لا تُدخل التطبيق،
- *   بل تفتح شاشة «تعيين كلمة مرور جديدة» لهذا الموظف على هذا الجهاز فقط. يُقارن التطبيق بصمتها
+ * - لكل موظف رقم سري (PIN) مستقل على كل جهاز: أرقام فقط، من 4 إلى 12 رقماً (الأرقام العربية تُحوَّل لإنجليزية).
+ *   يُخزَّن على هذا الجهاز فقط كبصمة PBKDF2-SHA256 (salt عشوائي لكل رقم سري) عبر Web Crypto — لا يُخزَّن كنص
+ *   ولا بتشفير قابل للعكس، ولا يُزامَن بين الأجهزة.
+ * - أول استخدام على الجهاز: الموظف الموجود بالقائمة واللي ما إله رقم سري محفوظ على هذا الجهاز ينشئه بنفسه
+ *   (رقم جديد + تأكيد)، ثم يرجع لصفحة الدخول ويدخل به. بعدها لا يُنشأ من جديد إلا بالماستر.
+ * - كلمات المرور القديمة (المفتاح fs:local:pw:v1) لا تُقرأ ولا تُعدَّل ولا تُحذف؛ الرقم السري في مفتاح جديد fs:local:pin:v1.
+ * - الماستر (للمسؤول، لاستعادة رقم منسي — مرحلة لاحقة، MASTER_CHECK حالياً null): يُكتب في خانة الرقم السري العادية.
+ *   لا يُدخل التطبيق، بل يفتح شاشة «تعيين رقم سري جديد» لهذا الموظف على هذا الجهاز فقط. يُقارن التطبيق بصمته
  *   (MASTER_CHECK في employees.js) ولا يعرف الكلمة نفسها.
  * - حدود الحماية (بصراحة): كل شيء يعمل داخل المتصفح بدون خادم. بصمة الماستر موجودة في ملفات التطبيق المنشورة،
  *   فمن يحصل عليها يستطيع تجربة تخمين الماستر على جهازه بدون حد (PBKDF2 يبطّئ التخمين فقط، لا يمنعه) —
  *   لذلك يجب أن تكون الماستر طويلة وعشوائية. وصاحب الجهاز يستطيع بأدوات المطوّر تعديل التخزين المحلي
- *   (مثلاً حذف/استبدال بصمات كلمات المرور أو الجلسة) — هذه ليست حماية خادمية.
- * - لا تُكتب كلمات المرور ولا الماستر في Console أو أي سجل.
+ *   (مثلاً حذف/استبدال بصمات الأرقام السرية أو الجلسة) — هذه ليست حماية خادمية. والرقم السري القصير (4 أرقام)
+ *   سهل التخمين لمن يملك الجهاز وأدوات المطوّر؛ الهدف تنظيم الاستخدام وليس إثبات الهوية.
+ * - لا تُكتب الأرقام السرية ولا الماستر في Console أو أي سجل.
  */
-import { EMPLOYEES, MASTER_CHECK } from "./employees.js?v=1";
+import { EMPLOYEES, MASTER_CHECK } from "./employees.js?v=2";
 
 // عند تغيير auth.js: ارفع ?v= في index.html ورقم VERSION في sw.js معاً.
 window.fsAuthReady = true;
 document.addEventListener("DOMContentLoaded", () => { const b = document.getElementById("fs-boot-fail"); if (b) b.remove(); });
 { const b = document.getElementById("fs-boot-fail"); if (b) b.remove(); }
 
-const PW_STORE = "fs:local:pw:v1";          // { "<id>": { alg, iter, salt, hash, at } } — بصمات فقط، على هذا الجهاز
+const PW_STORE = "fs:local:pin:v1";         // { "<id>": { alg, iter, salt, hash, at } } — بصمات الأرقام السرية فقط، على هذا الجهاز
+                                            // (المفتاح القديم fs:local:pw:v1 لكلمات المرور السابقة لا يُقرأ ولا يُعدَّل ولا يُحذف)
 const SESSION = "fs:local:session:v1";      // { employeeId, at } — الجلسة المحلية (بدون أي سر)
 const FAILS = "fs:local:fails:v1";          // { n, until } — إبطاء المحاولات الخاطئة على هذا الجهاز
 const MSG = "fs:auth:msg";                  // رسالة تظهر على شاشة الدخول بعد إعادة التحميل (sessionStorage)
-const MIN_PW = 8;
-const PW_ITER = 310000;                     // كلمات مرور الموظفين (PBKDF2-SHA256)
+const PIN_MIN = 4, PIN_MAX = 12;            // الرقم السري: أرقام فقط
+const PW_ITER = 310000;                     // الأرقام السرية للموظفين (PBKDF2-SHA256)
 const FREE_TRIES = 5, LOCK_FIRST = 30 * 1000, LOCK_MAX = 15 * 60 * 1000;
-const RESET_WINDOW = 5 * 60 * 1000;         // شاشة تعيين كلمة مرور بالماستر تُغلق تلقائياً بعد 5 دقائق
+const RESET_WINDOW = 5 * 60 * 1000;         // شاشة تعيين رقم سري بالماستر تُغلق تلقائياً بعد 5 دقائق
 
 /* ---------- الموظفون ---------- */
 const ROSTER = new Map();
@@ -72,9 +76,9 @@ async function makeRec(password) {
   return { alg: "PBKDF2-SHA256", iter: PW_ITER, salt: b64(salt), hash: b64(await derive(password, salt, PW_ITER)), at: Date.now() };
 }
 const MASTER = validRec(MASTER_CHECK) ? Object.freeze({ ...MASTER_CHECK }) : null;
-if (!MASTER) console.warn("employees.js: بصمة الماستر غير مُعدّة — استعادة كلمات المرور المنسية معطّلة.");
+if (!MASTER) console.warn("employees.js: بصمة الماستر غير مُعدّة — استعادة الأرقام السرية المنسية معطّلة.");
 
-// بصمات كلمات المرور على هذا الجهاز
+// بصمات الأرقام السرية على هذا الجهاز
 const pwStore = () => readJSON(PW_STORE) || {};
 const pwRecOf = id => { const r = pwStore()[id]; return validRec(r) ? r : null; };
 function savePwRec(id, rec) { const all = pwStore(); all[id] = rec; return ls.set(PW_STORE, JSON.stringify(all)); }
@@ -151,12 +155,13 @@ let resetTimer = null;
 function show(html) { clearTimeout(resetTimer); root.innerHTML = '<div class="box">' + html + "</div>"; root.hidden = false; }
 function hide() { clearTimeout(resetTimer); root.hidden = true; root.innerHTML = ""; }
 const header = sub => '<img class="logo" src="./icon-192.png" alt=""><h1>مسح ميداني</h1><p class="sub">' + sub + "</p>";
-const pwField = (id, label, ac) => '<div class="fld"><label for="' + id + '">' + label + '</label><div class="pw"><input id="' + id + '" type="password" autocomplete="' + ac + '" autocapitalize="off" spellcheck="false" required><button type="button" class="eye" data-eye="' + id + '" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div></div>';
+const pwField = (id, label, ac) => '<div class="fld"><label for="' + id + '">' + label + '</label><div class="pw"><input id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="' + (PIN_MAX + 4) + '" autocomplete="' + ac + '" autocapitalize="off" spellcheck="false" required><button type="button" class="eye" data-eye="' + id + '" aria-label="إظهار الرقم السري" aria-pressed="false">إظهار</button></div></div>';
+const pinOf = v => toLatinDigits(v).replace(/\s+/g, "");   // توحيد الرقم السري: أرقام عربية → إنجليزية، بدون مسافات
 function wireEyes() {
   root.querySelectorAll("[data-eye]").forEach(b => b.addEventListener("click", () => {
     const inp = document.getElementById(b.dataset.eye), on = inp.type === "password";
     inp.type = on ? "text" : "password"; b.textContent = on ? "إخفاء" : "إظهار";
-    b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "إخفاء كلمة المرور" : "إظهار كلمة المرور");
+    b.setAttribute("aria-pressed", on ? "true" : "false"); b.setAttribute("aria-label", on ? "إخفاء الرقم السري" : "إظهار الرقم السري");
   }));
 }
 function setErr(msg) { const e = root.querySelector(".err"); if (e) { e.textContent = msg || ""; e.classList.toggle("on", !!msg); } }
@@ -169,21 +174,21 @@ function showLogin(errMsg, okMsg, presetId) {
   show(header("تسجيل دخول الموظف") +
     '<form novalidate>' + (okMsg ? '<div class="ok" role="status">' + esc(okMsg) + "</div>" : "") + '<div class="err" role="alert"></div>' +
     '<div class="fld"><label for="fs-emp">الرقم الوظيفي</label><input id="fs-emp" inputmode="numeric" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>' +
-    pwField("fs-pw", "كلمة المرور", "current-password") +
+    pwField("fs-pw", "الرقم السري", "current-password") +
     '<button class="go" type="submit">تسجيل الدخول</button></form>' +
-    '<p class="note">كلمة المرور خاصة بهذا الجهاز فقط ولا تحتاج إنترنت. أول مرة على هذا الجهاز؟ اكتب رقمك الوظيفي واضغط «تسجيل الدخول» لإنشاء كلمة مرورك. إذا نسيتها، راجع المسؤول.</p>');
+    '<p class="note">الرقم السري خاص بهذا الجهاز فقط ولا يحتاج إنترنت. أول مرة على هذا الجهاز؟ اكتب رقمك الوظيفي واضغط «تسجيل الدخول» لإنشاء رقمك السري. إذا نسيته، راجع المسؤول.</p>');
   wireEyes(); setErr(errMsg);
   const f = root.querySelector("form"), btn = f.querySelector(".go"), empI = f.querySelector("#fs-emp"), pwI = f.querySelector("#fs-pw");
   if (presetId) { empI.value = presetId; pwI.focus(); } else empI.focus();
   f.addEventListener("submit", async ev => {
     ev.preventDefault(); setErr("");
-    const id = toLatinDigits(empI.value), pw = pwI.value;
+    const id = toLatinDigits(empI.value), pw = pinOf(pwI.value);
     if (!id) { setErr("أدخل الرقم الوظيفي."); empI.focus(); return; }
     if (!/^\d+$/.test(id)) { setErr("الرقم الوظيفي يتكوّن من أرقام فقط."); empI.focus(); return; }
     const wait = tooMany(); if (wait) { setErr(wait); return; }
     const emp = empOf(id);
     if (!emp) { noteFail(); setErr("الرقم الوظيفي غير موجود في قائمة الموظفين."); empI.focus(); return; }
-    if (!pw && pwRecOf(id)) { setErr("أدخل كلمة المرور."); pwI.focus(); return; }
+    if (!pw && pwRecOf(id)) { setErr("أدخل الرقم السري."); pwI.focus(); return; }
     if (!pw) { showSetPassword(emp, "create"); return; }                   // أول استخدام على هذا الجهاز
     busy(btn, true, "جارٍ التحقق…");
     let result = "bad";
@@ -198,66 +203,67 @@ function showLogin(errMsg, okMsg, presetId) {
     if (result === "master") { clearFails(); showSetPassword(emp, "master"); return; }
     if (result === "create") { showSetPassword(emp, "create"); return; }
     busy(btn, false, "تسجيل الدخول");
-    if (result === "error") { setErr("تعذّر التحقق من كلمة المرور على هذا المتصفح. حاول مرة ثانية."); return; }
+    if (result === "error") { setErr("تعذّر التحقق من الرقم السري على هذا المتصفح. حاول مرة ثانية."); return; }
     noteFail();
-    setErr("كلمة المرور غير صحيحة.");
+    setErr("الرقم السري غير صحيح.");
     pwI.focus();
   });
 }
 
-function pwProblem(nw, cur, id) {
-  if (nw.length < MIN_PW) return "كلمة المرور الجديدة لازم تكون " + MIN_PW + " خانات على الأقل.";
-  if (!/[A-Za-z]/.test(nw) || !/[0-9]/.test(nw)) return "كلمة المرور الجديدة لازم تحتوي على حرف إنجليزي ورقم على الأقل.";
-  if (id && nw.includes(id)) return "لا تستخدم الرقم الوظيفي داخل كلمة المرور.";
-  if (cur != null && nw === cur) return "كلمة المرور الجديدة لازم تكون مختلفة عن الحالية.";
+// القيم تصل هنا موحَّدة (pinOf): أرقام إنجليزية بدون مسافات
+function pwProblem(nw, cur) {
+  if (!/^[0-9]+$/.test(nw)) return "الرقم السري لازم يكون أرقام فقط.";
+  if (nw.length < PIN_MIN || nw.length > PIN_MAX) return "الرقم السري لازم يكون من " + PIN_MIN + " إلى " + PIN_MAX + " رقماً.";
+  if (cur != null && nw === cur) return "الرقم السري الجديد لازم يكون مختلف عن الحالي.";
   return null;
 }
-const RULES = MIN_PW + " خانات على الأقل، فيها حرف إنجليزي ورقم، وبدون الرقم الوظيفي.";
+const RULES = "الرقم السري أرقام فقط، من " + PIN_MIN + " إلى " + PIN_MAX + " رقماً.";
 
-// mode "create": أول استخدام (لا توجد كلمة محفوظة لهذا الموظف على هذا الجهاز) — الموظف ينشئها بنفسه.
-// mode "master": بعد التعرّف على الماستر — تعيين كلمة جديدة بدل المنسية.
+// mode "create": أول استخدام (لا يوجد رقم سري محفوظ لهذا الموظف على هذا الجهاز) — الموظف ينشئه بنفسه.
+// mode "master": بعد التعرّف على الماستر — تعيين رقم سري جديد بدل المنسي.
 // في الحالتين: الحفظ على هذا الجهاز فقط، ثم الرجوع لصفحة الدخول بدون دخول تلقائي.
 function showSetPassword(emp, mode) {
   const create = mode === "create";
-  show(header(create ? "إنشاء كلمة مرور" : "تعيين كلمة مرور جديدة") +
+  show(header(create ? "إنشاء رقم سري" : "تعيين رقم سري جديد") +
     '<form novalidate><div class="err" role="alert"></div>' +
-    '<div class="who">' + esc(labelOf(emp)) + (create ? "<br>لا توجد كلمة مرور لهذا الرقم على هذا الجهاز. أنشئ كلمة مرورك؛ تُحفظ على هذا الجهاز فقط." : "<br>تُحفظ على هذا الجهاز فقط ولا تتغيّر على أي جهاز آخر.") + "</div>" +
-    pwField("fs-new", "كلمة المرور الجديدة", "new-password") +
-    pwField("fs-new2", "تأكيد كلمة المرور الجديدة", "new-password") +
-    '<button class="go" type="submit">حفظ كلمة المرور</button>' +
+    '<div class="who">' + esc(labelOf(emp)) + (create ? "<br>لا يوجد رقم سري لهذا الرقم الوظيفي على هذا الجهاز. أنشئ رقمك السري؛ يُحفظ على هذا الجهاز فقط." : "<br>يُحفظ على هذا الجهاز فقط ولا يتغيّر على أي جهاز آخر.") + "</div>" +
+    pwField("fs-new", "الرقم السري الجديد", "new-password") +
+    pwField("fs-new2", "تأكيد الرقم السري", "new-password") +
+    '<button class="go" type="submit">حفظ الرقم السري</button>' +
     '<button class="sec" type="button" data-act="cancel">إلغاء</button></form>' +
     '<p class="note">' + RULES + "</p>");
   wireEyes();
-  resetTimer = setTimeout(() => showLogin("انتهت مهلة تعيين كلمة المرور. أعد المحاولة."), RESET_WINDOW);
+  resetTimer = setTimeout(() => showLogin("انتهت مهلة تعيين الرقم السري. أعد المحاولة."), RESET_WINDOW);
   const f = root.querySelector("form"), btn = f.querySelector(".go"), nw = f.querySelector("#fs-new"), nw2 = f.querySelector("#fs-new2");
   nw.focus();
   f.querySelector('[data-act="cancel"]').addEventListener("click", () => showLogin(null, null, emp.employeeId));
   f.addEventListener("submit", async ev => {
     ev.preventDefault(); setErr("");
-    if (!nw.value) { setErr("أدخل كلمة المرور الجديدة."); nw.focus(); return; }
-    const prob = pwProblem(nw.value, null, emp.employeeId);
+    const pin = pinOf(nw.value), pin2 = pinOf(nw2.value);
+    if (!pin) { setErr("أدخل الرقم السري الجديد."); nw.focus(); return; }
+    const prob = pwProblem(pin, null);
     if (prob) { setErr(prob); nw.focus(); return; }
-    if (nw.value !== nw2.value) { setErr("كلمة المرور الجديدة وتأكيدها غير متطابقين."); nw2.value = ""; nw2.focus(); return; }
+    if (pin !== pin2) { setErr("الرقم السري وتأكيده غير متطابقين."); nw2.value = ""; nw2.focus(); return; }
     busy(btn, true, "جارٍ الحفظ…");
-    // الإنشاء الذاتي لا يكتب فوق كلمة موجودة (مثلاً أُنشئت من تبويب آخر بنفس الوقت) — الاستبدال بالماستر فقط
-    if (create && pwRecOf(emp.employeeId)) { nw.value = nw2.value = ""; showLogin("يوجد كلمة مرور لهذا الرقم على هذا الجهاز. سجّل الدخول بها، أو راجع المسؤول إذا نسيتها.", null, emp.employeeId); return; }
+    // الإنشاء الذاتي لا يكتب فوق رقم سري موجود (مثلاً أُنشئ من تبويب آخر بنفس الوقت) — الاستبدال بالماستر فقط
+    if (create && pwRecOf(emp.employeeId)) { nw.value = nw2.value = ""; showLogin("يوجد رقم سري لهذا الرقم الوظيفي على هذا الجهاز. سجّل الدخول به، أو راجع المسؤول إذا نسيته.", null, emp.employeeId); return; }
     let saved = false;
-    try { saved = savePwRec(emp.employeeId, await makeRec(nw.value)); } catch (e) { saved = false; }
+    try { saved = savePwRec(emp.employeeId, await makeRec(pin)); } catch (e) { saved = false; }
     nw.value = nw2.value = "";
-    if (!saved) { busy(btn, false, "حفظ كلمة المرور"); setErr("تعذّر حفظ كلمة المرور على هذا الجهاز (التخزين غير متاح؟)."); return; }
-    showLogin(null, (create ? "تم إنشاء كلمة المرور للرقم " : "تم حفظ كلمة المرور الجديدة للرقم ") + emp.employeeId + " على هذا الجهاز. سجّل الدخول بها.", emp.employeeId);
+    if (!saved) { busy(btn, false, "حفظ الرقم السري"); setErr("تعذّر حفظ الرقم السري على هذا الجهاز (التخزين غير متاح؟)."); return; }
+    showLogin(null, (create ? "تم إنشاء الرقم السري للرقم الوظيفي " : "تم حفظ الرقم السري الجديد للرقم الوظيفي ") + emp.employeeId + " على هذا الجهاز. سجّل الدخول به.", emp.employeeId);
   });
 }
 
 function showChangePassword() {
   const e = state.employee;
-  show(header("تغيير كلمة المرور") +
+  show(header("تغيير الرقم السري") +
     '<form novalidate><div class="err" role="alert"></div>' +
     '<div class="who">' + esc(labelOf(e)) + "</div>" +
-    pwField("fs-cur", "كلمة المرور الحالية", "current-password") +
-    pwField("fs-new", "كلمة المرور الجديدة", "new-password") +
-    pwField("fs-new2", "تأكيد كلمة المرور الجديدة", "new-password") +
-    '<button class="go" type="submit">حفظ كلمة المرور الجديدة</button>' +
+    pwField("fs-cur", "الرقم السري الحالي", "current-password") +
+    pwField("fs-new", "الرقم السري الجديد", "new-password") +
+    pwField("fs-new2", "تأكيد الرقم السري الجديد", "new-password") +
+    '<button class="go" type="submit">حفظ الرقم السري الجديد</button>' +
     '<button class="sec" type="button" data-act="cancel">إلغاء</button></form>' +
     '<p class="note">' + RULES + " التغيير يخص هذا الجهاز فقط.</p>");
   wireEyes();
@@ -267,29 +273,30 @@ function showChangePassword() {
   f.querySelector('[data-act="cancel"]').addEventListener("click", hide);
   f.addEventListener("submit", async ev => {
     ev.preventDefault(); setErr("");
-    if (!cur.value) { setErr("أدخل كلمة المرور الحالية."); cur.focus(); return; }
-    if (!nw.value) { setErr("أدخل كلمة المرور الجديدة."); nw.focus(); return; }
-    const prob = pwProblem(nw.value, cur.value, e.employeeId);
+    const curPin = pinOf(cur.value), pin = pinOf(nw.value), pin2 = pinOf(nw2.value);
+    if (!curPin) { setErr("أدخل الرقم السري الحالي."); cur.focus(); return; }
+    if (!pin) { setErr("أدخل الرقم السري الجديد."); nw.focus(); return; }
+    const prob = pwProblem(pin, curPin);
     if (prob) { setErr(prob); nw.focus(); return; }
-    if (nw.value !== nw2.value) { setErr("كلمة المرور الجديدة وتأكيدها غير متطابقين."); nw2.value = ""; nw2.focus(); return; }
+    if (pin !== pin2) { setErr("الرقم السري الجديد وتأكيده غير متطابقين."); nw2.value = ""; nw2.focus(); return; }
     const wait = tooMany(); if (wait) { setErr(wait); return; }
     busy(btn, true, "جارٍ الحفظ…");
     let res = "bad";
     try {
-      if (await matches(cur.value, pwRecOf(e.employeeId))) res = savePwRec(e.employeeId, await makeRec(nw.value)) ? "ok" : "store";
+      if (await matches(curPin, pwRecOf(e.employeeId))) res = savePwRec(e.employeeId, await makeRec(pin)) ? "ok" : "store";
     } catch (err) { res = "error"; }
-    if (res === "ok") { clearFails(); cur.value = nw.value = nw2.value = ""; hide(); toast("تم تغيير كلمة المرور على هذا الجهاز"); return; }
-    busy(btn, false, "حفظ كلمة المرور الجديدة");
-    if (res === "bad") { noteFail(); setErr("كلمة المرور الحالية غير صحيحة."); cur.value = ""; cur.focus(); }
-    else if (res === "store") setErr("تعذّر حفظ كلمة المرور على هذا الجهاز (التخزين غير متاح؟).");
-    else setErr("تعذّر تغيير كلمة المرور على هذا المتصفح. حاول مرة ثانية.");
+    if (res === "ok") { clearFails(); cur.value = nw.value = nw2.value = ""; hide(); toast("تم تغيير الرقم السري على هذا الجهاز"); return; }
+    busy(btn, false, "حفظ الرقم السري الجديد");
+    if (res === "bad") { noteFail(); setErr("الرقم السري الحالي غير صحيح."); cur.value = ""; cur.focus(); }
+    else if (res === "store") setErr("تعذّر حفظ الرقم السري على هذا الجهاز (التخزين غير متاح؟).");
+    else setErr("تعذّر تغيير الرقم السري على هذا المتصفح. حاول مرة ثانية.");
   });
 }
 
 function confirmLogout() {
   show(header("تسجيل الخروج") +
     '<form novalidate><div class="who">' + esc(labelOf(state.employee)) + "</div>" +
-    '<p style="margin:0 0 14px;line-height:1.8;font-size:15px">تسجيل الخروج <b>ما بيمسح</b> أي ملفات أو نتائج مسح أو صور من الجهاز.<br>للدخول مرة ثانية تحتاج رقمك الوظيفي وكلمة مرورك على هذا الجهاز.</p>' +
+    '<p style="margin:0 0 14px;line-height:1.8;font-size:15px">تسجيل الخروج <b>ما بيمسح</b> أي ملفات أو نتائج مسح أو صور من الجهاز.<br>للدخول مرة ثانية تحتاج رقمك الوظيفي ورقمك السري على هذا الجهاز.</p>' +
     '<button class="go" type="button" data-act="out" style="background:#8a1f1f">تسجيل الخروج</button>' +
     '<button class="sec" type="button" data-act="stay">إلغاء</button></form>');
   root.querySelector('[data-act="out"]').addEventListener("click", () => endSession(null));
@@ -314,14 +321,14 @@ function enterApp() {
 lockGlobal("fsAuth", Object.freeze({
   employee: () => state.employee ? Object.freeze({ employeeId: state.employee.employeeId, employeeName: state.employee.employeeName }) : null,
   label: () => labelOf(state.employee),
-  verifiedText: () => "دخول محلي — كلمة المرور خاصة بهذا الجهاز فقط",
+  verifiedText: () => "دخول محلي — الرقم السري خاص بهذا الجهاز فقط",
   openChangePassword: () => { if (state.employee) showChangePassword(); },
   logout: () => { if (state.employee) confirmLogout(); }
 }));
 
 /* ---------- التشغيل ---------- */
 (function boot() {
-  if (!HAS_CRYPTO) { showFatal("هذا المتصفح لا يدعم التحقق الآمن من كلمة المرور (Web Crypto). افتح التطبيق من Safari أو Chrome حديث وعبر رابطه الرسمي (https)."); return; }
+  if (!HAS_CRYPTO) { showFatal("هذا المتصفح لا يدعم التحقق الآمن من الرقم السري (Web Crypto). افتح التطبيق من Safari أو Chrome حديث وعبر رابطه الرسمي (https)."); return; }
   const s = readJSON(SESSION);
   if (s && typeof s.employeeId === "string") {
     const emp = empOf(s.employeeId);

@@ -3,13 +3,14 @@
  * - التثبيت لا يفشل أبداً: كل ملف يُخزَّن على حدة (فشل مكتبة واحدة لا يُسقط التطبيق الأساسي).
  * - لا يخزّن سوى ملفات التطبيق ومكتبات cdnjs. لا يلمس بيانات المستخدم إطلاقًا.
  * - ملفات تسجيل الدخول المحلي (auth.js وقائمة الموظفين employees.js) ضمن الصدفة كي يعمل الدخول بدون إنترنت.
- * - v15 = تسجيل دخول محلي بالكامل (بدون Firebase). المنشور حالياً v13. أي تعديل لاحق على ملفات الصدفة: ارفع VERSION.
- * - تفعيل إصدار جديد يحذف فقط كاشات field-survey-shell القديمة؛ localStorage وIndexedDB (بيانات المسح والصور وكلمات المرور المحلية) لا يلمسها الـ SW.
+ * - v15 = تسجيل دخول محلي (بدون Firebase) + KML/KMZ. v16 = الرقم السري (PIN) + قائمة الموظفين الرسمية + اسم الفني من حساب الموظف.
+ *   أي تعديل لاحق على ملفات الصدفة: ارفع VERSION.
+ * - تفعيل إصدار جديد يحذف فقط كاشات field-survey-shell القديمة؛ localStorage وIndexedDB (بيانات المسح والصور والأرقام السرية المحلية) لا يلمسها الـ SW.
  */
-const VERSION = "v15";
+const VERSION = "v16";
 const SHELL = "field-survey-shell-" + VERSION;
 const LIBS  = "field-survey-libs-v1";
-const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png", "./auth.js?v=2", "./employees.js?v=1"];   // نفس روابط index.html/auth.js حرفياً
+const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png", "./auth.js?v=3", "./employees.js?v=2"];   // نفس روابط index.html/auth.js حرفياً
 const LIB_URLS = [
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
